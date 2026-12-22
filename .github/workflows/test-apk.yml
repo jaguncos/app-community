@@ -27,3 +27,4 @@ jobs:
           domain: ${{ inputs.domain }}
           manager_app: https://manager.jaguncos.com.br
           sign_release: "false"
+          assets_variant: jaguncos
