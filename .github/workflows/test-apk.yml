@@ -1,0 +1,29 @@
+# APK de teste do Jagunços (debug-signed, sem Play, sem Firebase). Só workflow_dispatch.
+name: Test APK Jagunços
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: Domínio do app
+        default: https://manager.jaguncos.com.br
+permissions:
+  contents: read
+jobs:
+  android:
+    name: Android ${{ inputs.domain }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-build
+        with:
+          app_type: ""
+          display_name: Gestor Jagunços
+          package_name: br.com.jaguncos.manager
+          expo_name: Jagunços Gestor
+          expo_slug: manager-jaguncos
+          publish_play: "false"
+          publish_github: "false"
+          domain: ${{ inputs.domain }}
+          manager_app: https://manager.jaguncos.com.br
+          sign_release: "false"
