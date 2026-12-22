@@ -1,6 +1,8 @@
 # APK de teste do Jagunços (debug-signed, sem Play, sem Firebase). Só workflow_dispatch.
 name: Test APK Jagunços
 on:
+  push:
+    branches: [test-apk-2164]
   workflow_dispatch:
     inputs:
       domain:
@@ -10,7 +12,7 @@ permissions:
   contents: read
 jobs:
   android:
-    name: Android ${{ inputs.domain }}
+    name: Android ${{ inputs.domain || 'https://manager.jaguncos.com.br' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -24,7 +26,7 @@ jobs:
           expo_slug: manager-jaguncos
           publish_play: "false"
           publish_github: "false"
-          domain: ${{ inputs.domain }}
+          domain: ${{ inputs.domain || 'https://manager.jaguncos.com.br' }}
           manager_app: https://manager.jaguncos.com.br
           sign_release: "false"
           assets_variant: jaguncos
