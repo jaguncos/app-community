@@ -1,0 +1,63 @@
+# Mantém o fork em dia com a master da Controle Online SEM reset/force: faz merge para preservar os
+# commits de marca do Jagunços (assets). Se houver conflito, abre uma issue em vez de forçar.
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      UPSTREAM: ControleOnline/app-community
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: master
+          fetch-depth: 0
+          # Pushing merges that touch .github/workflows needs a token with the workflow scope (secret SYNC_TOKEN).
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+      - name: Merge upstream master
+        id: merge
+        run: |
+          set -e
+          git config user.name "jaguncos-sync"
+          git config user.email "sync@jaguncos.com.br"
+          git remote add upstream "https://github.com/${UPSTREAM}.git" 2>/dev/null || true
+          git fetch --no-tags upstream master
+          if git merge-base --is-ancestor upstream/master HEAD; then
+            echo "Already up to date."; echo "result=uptodate" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git merge --no-edit -m "Merge ${UPSTREAM} master into fork master" upstream/master; then
+            git push origin HEAD:master
+            echo "result=merged" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+            git merge --abort
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open an issue on conflict
+        if: steps.merge.outputs.result == 'conflict'
+        run: |
+          TITLE="Sync com ${UPSTREAM}: conflito de merge"
+          if [ -n "$(gh issue list --state open --search "in:title \"$TITLE\"" --json number -q '.[0].number')" ]; then
+            echo "Issue já aberta."; exit 0
+          fi
+          {
+            echo "O merge automático da master de ${UPSTREAM} na master do fork teve conflito. Nada foi forçado."
+            echo; echo "Arquivos em conflito:"; sed 's/^/- /' "$RUNNER_TEMP/conflicts.txt"
+            echo; echo "Resolver localmente: git fetch upstream && git merge upstream/master, resolver e dar push."
+            echo; echo "Execução: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > "$RUNNER_TEMP/body.md"
+          gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
