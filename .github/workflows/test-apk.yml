@@ -30,3 +30,26 @@ jobs:
           manager_app: https://manager.jaguncos.com.br
           sign_release: "false"
           assets_variant: jaguncos
+  android-signed:
+    name: Android assinado (AAB/APK para o Play, teste interno)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-build
+        with:
+          app_type: ""
+          display_name: Gestor Jagunços
+          package_name: br.com.jaguncos.manager
+          expo_name: Jagunços Gestor
+          expo_slug: manager-jaguncos
+          publish_play: "false"
+          publish_github: "false"
+          domain: https://manager.jaguncos.com.br
+          manager_app: https://manager.jaguncos.com.br
+          sign_release: "true"
+          key_alias: ${{ vars.ANDROID_KEY_ALIAS }}
+          assets_variant: jaguncos
+        env:
+          CERT: ${{ secrets.CERT }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
