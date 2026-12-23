@@ -1,17 +1,15 @@
 {
-  "version": "1.10.293",
+  "version": "1.10.295",
   "rc": 1,
-  "branch": "rc/1.10.293-rc.1",
-  "baseMaster": "e091e1574ca864276ecfd44649add02c7629ba61",
-  "baseStaging": "6055cfea",
+  "branch": "rc/1.10.295-rc.1",
+  "baseMaster": "7c28178211c30dd0f85b4920c602b5e87a0cd255",
   "tasks": [
-    2129,
-    2057
+    2074
   ],
   "taskRepository": "ControleOnline/app-community",
   "frozen": true,
   "repositories": {
-    "ControleOnline/app-community": "fc86ddcdd6bd5a129e8ae672db5c38581aeb6a7e",
+    "ControleOnline/app-community": "3aecba446c7b4a1d8ade446be1f1d044f2658d7e",
     "ControleOnline/ui-common": "27e8cd920039f152a5a992f0799721ed99396dd6",
     "ControleOnline/ui-ppc": "bc45ee7dc993a5eeccbc7d5a32e06c739409029a"
   },
@@ -20,6 +18,6 @@
     "@controleonline/ui-ppc": "1.0.81"
   },
   "validation": {
-    "rc1": "RC = rc/1.10.292-rc.1 (master e091e157 + task-2129, hoje em staging) + cherry-pick -x da task-2057 (5c97ad6a: ui-ppc 1.0.79 -> 1.0.81). ui-ppc 1.0.81 = master 763202d + ui-ppc#19 (PR #69, merge dev bc45ee7, publicada pelo workflow npm; dev = master em src). jest ui-ppc 19 suites/89 testes; PR app-community#2135 com Android manager/ppc OK."
+    "rc1": "RC = master 7c281782 (v1.10.293) + cherry-pick -x somente dos commits da task-2074 entregues pelo PR #2138 (merge 2f4d9e7b73): f2b1452b (referencias agents-mcp -> agents-brain-community) e ba4bd7f8 (rename docs/flowcharts/agents-brain-community-workflow.*). Sem dev inteira, sem gitlinks/pins alterados. git grep -i agents-mcp (fora de lockfiles) = 0. Publicacao direta por ordem do CTO (agents-brain-community#595, pacote #574); staging (rc/1.10.294-rc.7) nao foi tocado."
   }
 }

@@ -25,7 +25,7 @@ function declaredHosts(environments = ['dev', 'staging']) {
 function resolveBaseUrl() {
   const raw = String(process.env.BASE_URL || '').trim().replace(/\/$/, '');
   if (!raw) {
-    throw new Error('Set BASE_URL to the published dev or staging address (see the agents-mcp configuration).');
+    throw new Error('Set BASE_URL to the published dev or staging address (see the agents-brain-community configuration).');
   }
   let url;
   try {

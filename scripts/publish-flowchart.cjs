@@ -2,7 +2,7 @@
 /**
  * Publish (POST or PATCH) a flowchart JSON to the ControleOnline API.
  * Usage:
- *   API_TOKEN=... API_ENTRYPOINT=https://api.controleonline.com node scripts/publish-flowchart.cjs docs/flowcharts/agents-mcp-workflow.json
+ *   API_TOKEN=... API_ENTRYPOINT=https://api.controleonline.com node scripts/publish-flowchart.cjs docs/flowcharts/agents-brain-community-workflow.json
  *
  * Requires ROLE_SUPER. Idempotent on flowKey+appType: GET collection, PATCH if exists else POST.
  */
