@@ -160,6 +160,7 @@ runs:
         cat > ./config/env.local.js << ENVEOF
         const env = {
           API_ENTRYPOINT: '${{ inputs.api_entrypoint }}',
+          APP_TYPE: '${{ inputs.app_type }}',
           DOMAIN: '${{ inputs.domain }}',
           MANAGER_APP: '${{ inputs.manager_app }}',
           SOCKET: '${{ inputs.socket }}',
