@@ -1,6 +1,6 @@
 {
   "package": "@controleonline/ui-products",
-  "version": "1.0.56",
+  "version": "1.0.59",
   "files": [
     {
       "file": "src/react/pages/CategoriesPage/CategoryCard.js",
@@ -110,7 +110,7 @@
       "after": "e3b579e73468b7ff055adf14f0721980b83ce3594134bd9eda2e7a3f5ba77aa7",
       "payload": "manager-productCatalogCacheRevision.after.js",
       "package": "@controleonline/ui-common",
-      "version": "1.2.167"
+      "version": "1.2.169"
     },
     {
       "file": "src/react/components/ProductCatalogCacheService.js",
@@ -118,7 +118,7 @@
       "after": "86ffd03ccc4d2d139ce8fca768eb54ff82fcccae16651627f6e823ae7ad6ef64",
       "payload": "manager-ProductCatalogCacheService.after.js",
       "package": "@controleonline/ui-common",
-      "version": "1.2.167"
+      "version": "1.2.169"
     },
     {
       "file": "src/react/pages/checkout/AddProductScreen.js",
@@ -126,7 +126,7 @@
       "after": "be7b01e9314afd19b083843aaf235ee2e28661b0b18d4882cda1d52088b72a9e",
       "payload": "manager-local-AddProductScreen.after.js",
       "package": "@controleonline/ui-orders",
-      "version": "1.3.59"
+      "version": "1.3.63"
     },
     {
       "file": "src/react/pages/CategoriesPage/PdvCategoryLevelCards.js",

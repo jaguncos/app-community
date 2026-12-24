@@ -1,11 +1,13 @@
 const appJson = require('./app.json');
 const {resolveAssetsFolder, updateAssetPath} = require('./scripts/app-assets.cjs');
 
-const APP_NAME_PREFIX = 'On';
+// Forks override the identity through repository variables (app-community#2155).
+const APP_NAME_PREFIX = process.env.APP_NAME_PREFIX || 'On';
 const DEFAULT_APP_TYPE = 'MANAGER';
 const DEFAULT_DISPLAY_NAME = 'Gestor';
 const DEFAULT_SLUG_SUFFIX = 'controle-online';
-const DEFAULT_PACKAGE_PREFIX = 'com.controleonline';
+const DEFAULT_PACKAGE_PREFIX =
+  process.env.APP_PACKAGE_PREFIX || 'com.controleonline';
 const APP_JSON_IDENTITY_SOURCE = 'app-json';
 
 const DEFAULT_DISPLAY_NAMES = {
@@ -146,6 +148,7 @@ module.exports = () => {
     './withKioskMode',
     './withLauncherMode',
     './withBackgroundRuntime',
+    './withThermalPrinter',
     './withVectorIconsFonts',
   ];
 

@@ -61,6 +61,26 @@ inputs:
   bump_version_code_from_package:
     required: false
     default: "false"
+  package_prefix:
+    description: "Package prefix (vars.APP_PACKAGE_PREFIX); empty keeps com.controleonline."
+    required: false
+    default: ""
+  name_prefix:
+    description: "App name prefix (vars.APP_NAME_PREFIX); empty keeps On."
+    required: false
+    default: ""
+  assets_variant:
+    description: "Assets folder under src/assets (vars.ASSETS_VARIANT); empty keeps the per-app folder."
+    required: false
+    default: ""
+  release_title_prefix:
+    description: "GitHub release title prefix (vars.RELEASE_TITLE_PREFIX); empty keeps Controle Online."
+    required: false
+    default: ""
+  key_alias:
+    description: "Alias of the upload key in the keystore (vars.ANDROID_KEY_ALIAS); empty keeps controle-online."
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -91,9 +111,9 @@ runs:
         APP_DISPLAY_NAME="${{ inputs.display_name }}"
         APP_LOWER=$(echo "$APP_TYPE" | tr '[:upper:]' '[:lower:]')
         PACKAGE_NAME="${{ inputs.package_name }}"
-        [ -z "$PACKAGE_NAME" ] && PACKAGE_NAME="com.controleonline.${APP_LOWER}"
+        [ -z "$PACKAGE_NAME" ] && PACKAGE_NAME="${{ inputs.package_prefix || 'com.controleonline' }}.${APP_LOWER}"
         EXPO_NAME="${{ inputs.expo_name }}"
-        [ -z "$EXPO_NAME" ] && EXPO_NAME="On ${APP_DISPLAY_NAME}"
+        [ -z "$EXPO_NAME" ] && EXPO_NAME="${{ inputs.name_prefix || 'On' }} ${APP_DISPLAY_NAME}"
         EXPO_SLUG="${{ inputs.expo_slug }}"
         [ -z "$EXPO_SLUG" ] && EXPO_SLUG="${APP_LOWER}-controle-online"
         {
@@ -104,6 +124,10 @@ runs:
           echo "EXPO_NAME=$EXPO_NAME"
           echo "EXPO_SLUG=$EXPO_SLUG"
         } >> "$GITHUB_ENV"
+        # Read by app.config.js and scripts/app-assets.cjs; only exported when a fork sets them.
+        [ -z "${{ inputs.package_prefix }}" ] || echo "APP_PACKAGE_PREFIX=${{ inputs.package_prefix }}" >> "$GITHUB_ENV"
+        [ -z "${{ inputs.name_prefix }}" ] || echo "APP_NAME_PREFIX=${{ inputs.name_prefix }}" >> "$GITHUB_ENV"
+        [ -z "${{ inputs.assets_variant }}" ] || echo "ASSETS_VARIANT=${{ inputs.assets_variant }}" >> "$GITHUB_ENV"
 
     - name: Update Submodules
       shell: bash
@@ -255,7 +279,7 @@ runs:
         mkdir -p ./config/android
         echo "$CERT" | base64 -d > ./config/android/controle-online.keystore
         echo "MYAPP_UPLOAD_STORE_FILE=./config/android/controle-online.keystore" > ./config/android/env.properties
-        echo "MYAPP_UPLOAD_KEY_ALIAS=controle-online" >> ./config/android/env.properties
+        echo "MYAPP_UPLOAD_KEY_ALIAS=${{ inputs.key_alias || 'controle-online' }}" >> ./config/android/env.properties
         echo "MYAPP_UPLOAD_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> ./config/android/env.properties
         echo "MYAPP_UPLOAD_KEY_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> ./config/android/env.properties
 
@@ -303,6 +327,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        RELEASE_TITLE_PREFIX: ${{ inputs.release_title_prefix }}
       run: |
         set -e
         RELEASE_TAG="v${VERSION}"
@@ -319,7 +344,7 @@ runs:
           gh release upload "$RELEASE_TAG" $ASSETS --clobber
         else
           # shellcheck disable=SC2086
-          gh release create "$RELEASE_TAG" $ASSETS --title "Controle Online ${VERSION}" --notes "Build v${VERSION} (${APP_TYPE})"
+          gh release create "$RELEASE_TAG" $ASSETS --title "${RELEASE_TITLE_PREFIX:-Controle Online} ${VERSION}" --notes "Build v${VERSION} (${APP_TYPE})"
         fi
 
     - name: Play Store (AAB)

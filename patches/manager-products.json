@@ -1,6 +1,6 @@
 {
   "package": "@controleonline/ui-products",
-  "version": "1.0.56",
+  "version": "1.0.59",
   "files": [
     {
       "file": "src/react/components/products/ProductItem.js",

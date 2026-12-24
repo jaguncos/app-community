@@ -1,0 +1,183 @@
+package __PACKAGE__.thermalprinter
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothSocket
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbManager
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+
+// One open link to a thermal printer. The module keeps one per printer and reopens it on errors.
+internal interface PrinterConnection {
+  fun isOpen(): Boolean
+
+  @Throws(IOException::class)
+  fun write(data: ByteArray)
+
+  /** Reads one byte of the answer, or -1 when the printer stays silent for [timeoutMs]. */
+  @Throws(IOException::class)
+  fun readByte(timeoutMs: Int): Int
+
+  fun close()
+}
+
+private const val WRITE_CHUNK_BYTES = 1024
+private const val WRITE_CHUNK_PAUSE_MS = 4L
+private val SERIAL_PORT_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
+// Classic Bluetooth serial port (SPP/RFCOMM), the profile of the 80 mm "BlueTooth Printer" models.
+internal class BluetoothPrinterConnection(
+  private val adapter: BluetoothAdapter,
+  private val address: String,
+) : PrinterConnection {
+  private var socket: BluetoothSocket? = null
+  private var output: OutputStream? = null
+  private var input: InputStream? = null
+
+  @SuppressLint("MissingPermission")
+  @Throws(IOException::class)
+  fun open() {
+    val device = adapter.getRemoteDevice(address)
+    // Discovery slows the RFCOMM connect down and can make it fail.
+    adapter.cancelDiscovery()
+    val created = device.createRfcommSocketToServiceRecord(SERIAL_PORT_UUID)
+    try {
+      created.connect()
+    } catch (error: IOException) {
+      try {
+        created.close()
+      } catch (ignored: IOException) {
+      }
+      throw error
+    }
+    socket = created
+    output = created.outputStream
+    input = created.inputStream
+  }
+
+  override fun isOpen(): Boolean = socket?.isConnected == true
+
+  override fun write(data: ByteArray) {
+    val stream = output ?: throw IOException("Bluetooth printer is closed")
+    var offset = 0
+    while (offset < data.size) {
+      val length = minOf(WRITE_CHUNK_BYTES, data.size - offset)
+      stream.write(data, offset, length)
+      stream.flush()
+      offset += length
+      // Printers have a small receive buffer; a short pause keeps raster images from overrunning it.
+      if (offset < data.size) Thread.sleep(WRITE_CHUNK_PAUSE_MS)
+    }
+  }
+
+  override fun readByte(timeoutMs: Int): Int {
+    val stream = input ?: throw IOException("Bluetooth printer is closed")
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (System.currentTimeMillis() < deadline) {
+      if (stream.available() > 0) return stream.read()
+      Thread.sleep(20)
+    }
+    return -1
+  }
+
+  override fun close() {
+    try {
+      socket?.close()
+    } catch (ignored: IOException) {
+    }
+    socket = null
+    output = null
+    input = null
+  }
+}
+
+// USB host: the bulk OUT endpoint of the printer-class interface (class 7).
+internal class UsbPrinterConnection(
+  private val manager: UsbManager,
+  private val device: UsbDevice,
+) : PrinterConnection {
+  private var connection: UsbDeviceConnection? = null
+  private var usbInterface: UsbInterface? = null
+  private var endpointOut: UsbEndpoint? = null
+  private var endpointIn: UsbEndpoint? = null
+
+  @Throws(IOException::class)
+  fun open() {
+    val found = findPrinterInterface(device) ?: throw IOException("USB device has no printer interface")
+    val opened = manager.openDevice(device) ?: throw IOException("Could not open the USB device")
+    if (!opened.claimInterface(found, true)) {
+      opened.close()
+      throw IOException("Could not claim the USB printer interface")
+    }
+
+    for (index in 0 until found.endpointCount) {
+      val endpoint = found.getEndpoint(index)
+      if (endpoint.type != UsbConstants.USB_ENDPOINT_XFER_BULK) continue
+      if (endpoint.direction == UsbConstants.USB_DIR_OUT) endpointOut = endpoint else endpointIn = endpoint
+    }
+
+    if (endpointOut == null) {
+      opened.releaseInterface(found)
+      opened.close()
+      throw IOException("USB printer has no bulk OUT endpoint")
+    }
+
+    connection = opened
+    usbInterface = found
+  }
+
+  override fun isOpen(): Boolean = connection != null
+
+  override fun write(data: ByteArray) {
+    val link = connection ?: throw IOException("USB printer is closed")
+    val endpoint = endpointOut ?: throw IOException("USB printer is closed")
+    var offset = 0
+    while (offset < data.size) {
+      val length = minOf(16384, data.size - offset)
+      val sent = link.bulkTransfer(endpoint, data, offset, length, 5000)
+      if (sent <= 0) throw IOException("USB transfer failed ($sent)")
+      offset += sent
+    }
+  }
+
+  override fun readByte(timeoutMs: Int): Int {
+    val link = connection ?: throw IOException("USB printer is closed")
+    val endpoint = endpointIn ?: return -1
+    val buffer = ByteArray(maxOf(endpoint.maxPacketSize, 8))
+    val read = link.bulkTransfer(endpoint, buffer, buffer.size, timeoutMs)
+    return if (read > 0) buffer[0].toInt() and 0xff else -1
+  }
+
+  override fun close() {
+    try {
+      usbInterface?.let { connection?.releaseInterface(it) }
+      connection?.close()
+    } catch (ignored: Exception) {
+    }
+    connection = null
+    usbInterface = null
+    endpointOut = null
+    endpointIn = null
+  }
+
+  companion object {
+    fun findPrinterInterface(device: UsbDevice): UsbInterface? {
+      for (index in 0 until device.interfaceCount) {
+        val candidate = device.getInterface(index)
+        if (candidate.interfaceClass == UsbConstants.USB_CLASS_PRINTER) return candidate
+      }
+      return null
+    }
+
+    /** "1fc9:2016" (hex vendor:product), the address the app stores for USB printers. */
+    fun addressOf(device: UsbDevice): String =
+      String.format("%04x:%04x", device.vendorId, device.productId)
+  }
+}

@@ -71,11 +71,23 @@ jobs:
       publish_native: ${{ steps.set.outputs.publish_native }}
       web_app_type: ${{ steps.set.outputs.web_app_type }}
       web_matrix: ${{ steps.set.outputs.web_matrix }}
+      web_target: ${{ steps.set.outputs.web_target }}
+      android_matrix: ${{ steps.set.outputs.android_matrix }}
     steps:
       - id: set
+        env:
+          # Optional JSON {"include":[...]} (forks) that replaces the Android job below by android-custom.
+          ANDROID_MATRIX_OVERRIDE: ${{ vars.ANDROID_MATRIX }}
+          VAR_WEB_TARGET: ${{ vars.WEB_TARGET }}
+          VAR_APP_API_ENTRYPOINT: ${{ vars.APP_API_ENTRYPOINT }}
+          VAR_APP_SOCKET: ${{ vars.APP_SOCKET }}
+          VAR_WEB_MANAGER_DOMAIN: ${{ vars.WEB_MANAGER_DOMAIN }}
         run: |
           set -e
           ENV="${{ github.event.inputs.environment || github.ref_name }}"
+          # Fork overrides (repository variables, app-community#2155); unset keeps Controle Online as is.
+          WEB_TARGET="${VAR_WEB_TARGET:-ftp}"
+          case "$WEB_TARGET" in ftp|cloudflare|none) ;; *) echo "WEB_TARGET inválido: $WEB_TARGET (ftp|cloudflare|none)"; exit 1 ;; esac
           case "$ENV" in
             dev)
               API=https://d.controleonline.com
@@ -109,7 +121,18 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$ENV" = "master" ]; then
+            API="${VAR_APP_API_ENTRYPOINT:-https://api.controleonline.com}"
+            SOCK="${VAR_APP_SOCKET:-wss://api.controleonline.com}"
+            MANAGER_DOMAIN="${VAR_WEB_MANAGER_DOMAIN:-https://manager.controleonline.com}"
+          fi
+          ANDROID_MATRIX=""
+          if [ -n "${ANDROID_MATRIX_OVERRIDE:-}" ]; then
+            ANDROID_MATRIX=$(echo "$ANDROID_MATRIX_OVERRIDE" | node -e 'const m=JSON.parse(require("fs").readFileSync(0,"utf8"));if(!Array.isArray(m.include)||!m.include.length)process.exit(1);console.log(JSON.stringify(m))') || { echo "ANDROID_MATRIX inválida"; exit 1; }
+          fi
           {
+            echo "android_matrix=$ANDROID_MATRIX"
+            echo "web_target=$WEB_TARGET"
             echo "env=$ENV"
             echo "api=$API"
             echo "socket=$SOCK"
@@ -202,7 +225,7 @@ jobs:
       EXPO_PUBLIC_MANAGER_LAYOUT: ${{ needs.configure.outputs.env == 'master' && (vars.MANAGER_LAYOUT || 'legacy') || 'modern' }}
     name: "2 · Web ${{ matrix.ftp_product }} (${{ needs.configure.outputs.env }})"
     needs: [configure, production-gate]
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_web) }}
+    if: ${{ needs.configure.outputs.web_target == 'ftp' && !(github.event_name == 'workflow_dispatch' && inputs.skip_web) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -266,6 +289,50 @@ jobs:
           # Public key of the Firebase Web Push certificate (optional; not a secret).
           FIREBASE_WEB_VAPID_KEY: ${{ vars.FIREBASE_WEB_VAPID_KEY }}
 
+  # Fork front on Cloudflare Pages (WEB_TARGET=cloudflare): exports only the Manager (Gestor)
+  # and publishes it with wrangler (direct upload, no GitHub integration).
+  web-cloudflare:
+    name: "2 · Web Gestor → Cloudflare Pages (${{ needs.configure.outputs.env }})"
+    needs: [configure, production-gate]
+    if: ${{ needs.configure.outputs.web_target == 'cloudflare' && !(github.event_name == 'workflow_dispatch' && inputs.skip_web) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_MANAGER_LAYOUT: ${{ needs.configure.outputs.env == 'master' && (vars.MANAGER_LAYOUT || 'legacy') || 'modern' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/web-export-deploy
+        with:
+          app_type: ""
+          zoom: ${{ needs.configure.outputs.env != 'master' && '100' || '' }}
+          api_entrypoint: ${{ needs.configure.outputs.api }}
+          socket: ${{ needs.configure.outputs.socket }}
+          domain: ${{ needs.configure.outputs.manager_domain }}
+          skip_ftp: "true"
+        env:
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+          NEW_RELIC_APPLICATION_ID: ${{ secrets.NEW_RELIC_APPLICATION_ID }}
+          NEW_RELIC_ACCOUNT_ID: ${{ secrets.NEW_RELIC_ACCOUNT_ID }}
+          NEW_RELIC_TRUST_KEY: ${{ secrets.NEW_RELIC_TRUST_KEY }}
+          NEW_RELIC_BEACON: ${{ secrets.NEW_RELIC_BEACON }}
+          NEW_RELIC_ERROR_BEACON: ${{ secrets.NEW_RELIC_ERROR_BEACON }}
+          FIREBASE_WEB_VAPID_KEY: ${{ vars.FIREBASE_WEB_VAPID_KEY }}
+      - name: Require Cloudflare settings
+        env:
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_PAGES_PROJECT" ] || { echo "::error::vars.CLOUDFLARE_PAGES_PROJECT is empty"; exit 1; }
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::secret CLOUDFLARE_API_TOKEN is empty"; exit 1; }
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::secret CLOUDFLARE_ACCOUNT_ID is empty"; exit 1; }
+      - name: Publish to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=${{ needs.configure.outputs.env == 'master' && 'main' || needs.configure.outputs.env }} --commit-dirty=true
+
   tests:
     name: "3 · Staging browser tests"
     needs: [configure, web]
@@ -320,7 +387,7 @@ jobs:
   android:
     name: "3 · Android ${{ matrix.app_domain }}"
     needs: [configure, production-gate]
-    if: needs.configure.outputs.env == 'master' && needs.configure.outputs.publish_native == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.skip_android)
+    if: needs.configure.outputs.android_matrix == '' && needs.configure.outputs.env == 'master' && needs.configure.outputs.publish_native == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.skip_android)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -367,6 +434,11 @@ jobs:
       - uses: ./.github/actions/android-build
         with:
           app_type: ""
+          package_prefix: ${{ vars.APP_PACKAGE_PREFIX }}
+          name_prefix: ${{ vars.APP_NAME_PREFIX }}
+          assets_variant: ${{ vars.ASSETS_VARIANT }}
+          key_alias: ${{ vars.ANDROID_KEY_ALIAS }}
+          release_title_prefix: ${{ vars.RELEASE_TITLE_PREFIX }}
           display_name: ${{ matrix.display_name }}
           api_entrypoint: ${{ needs.configure.outputs.api }}
           domain: ${{ matrix.app_domain }}
@@ -374,7 +446,55 @@ jobs:
           socket: ${{ needs.configure.outputs.socket }}
           build_aab: "true"
           build_apk: "true"
-          publish_play: ${{ matrix.publish_play || 'true' }}
+          publish_play: ${{ (vars.PUBLISH_PLAY || 'true') == 'true' && (matrix.publish_play || 'true') || 'false' }}
+          publish_github: "true"
+          bump_version_code_from_package: "true"
+          play_track: ${{ matrix.track }}
+          play_status: ${{ matrix.release_status }}
+          play_changes_not_sent_for_review: ${{ matrix.play_changes_not_sent_for_review || 'false' }}
+        env:
+          CERT: ${{ secrets.CERT }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_SERVICE_ACCOUNT_JSON: ${{ secrets.ANDROID_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+          GMAPS_GOOGLE_CLIENT_ID: ${{ secrets.GMAPS_GOOGLE_CLIENT_ID }}
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+          NEW_RELIC_APPLICATION_ID: ${{ secrets.NEW_RELIC_APPLICATION_ID }}
+          NEW_RELIC_ACCOUNT_ID: ${{ secrets.NEW_RELIC_ACCOUNT_ID }}
+          NEW_RELIC_TRUST_KEY: ${{ secrets.NEW_RELIC_TRUST_KEY }}
+          NEW_RELIC_BEACON: ${{ secrets.NEW_RELIC_BEACON }}
+          NEW_RELIC_ERROR_BEACON: ${{ secrets.NEW_RELIC_ERROR_BEACON }}
+
+  # Same as the android job, with the matrix coming from vars.ANDROID_MATRIX (forks); entries accept
+  # app_type, package_name and expo_name next to the keys used above.
+  android-custom:
+    name: "3 · Android ${{ matrix.display_name }}"
+    needs: [configure, production-gate]
+    if: needs.configure.outputs.android_matrix != '' && needs.configure.outputs.env == 'master' && needs.configure.outputs.publish_native == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.skip_android)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.configure.outputs.android_matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-build
+        with:
+          app_type: ${{ matrix.app_type || '' }}
+          package_name: ${{ matrix.package_name || '' }}
+          expo_name: ${{ matrix.expo_name || '' }}
+          package_prefix: ${{ vars.APP_PACKAGE_PREFIX }}
+          name_prefix: ${{ vars.APP_NAME_PREFIX }}
+          assets_variant: ${{ vars.ASSETS_VARIANT }}
+          key_alias: ${{ vars.ANDROID_KEY_ALIAS }}
+          release_title_prefix: ${{ vars.RELEASE_TITLE_PREFIX }}
+          display_name: ${{ matrix.display_name }}
+          api_entrypoint: ${{ needs.configure.outputs.api }}
+          domain: ${{ matrix.app_domain }}
+          manager_app: ${{ needs.configure.outputs.manager_domain }}
+          socket: ${{ needs.configure.outputs.socket }}
+          build_aab: "true"
+          build_apk: "true"
+          publish_play: ${{ (vars.PUBLISH_PLAY || 'true') == 'true' && (matrix.publish_play || 'true') || 'false' }}
           publish_github: "true"
           bump_version_code_from_package: "true"
           play_track: ${{ matrix.track }}
